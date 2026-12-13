@@ -1,0 +1,47 @@
+name: S3 Pipes cleanup validation
+
+on:
+  push:
+    branches:
+      - ci/pipes-s3-cleanup-validation-20261213
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv
+      - name: Install locked Dagster AWS test dependencies
+        working-directory: python_modules/libraries/dagster-aws
+        run: uv sync --locked --group test
+      - name: Run native S3 cleanup regression tests
+        working-directory: python_modules/libraries/dagster-aws
+        run: uv run --locked pytest -v dagster_aws_tests/pipes_tests/test_components.py::test_s3_context_injector
+      - name: Run related component tests
+        working-directory: python_modules/libraries/dagster-aws
+        run: uv run --locked pytest -v dagster_aws_tests/pipes_tests/test_components.py
+      - name: Check lint and formatting on changed Python files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("config/ruff.toml", "rb"))["required-version"])')
+          python -m pip install "ruff==$version"
+          paths=(python_modules/libraries/dagster-aws/dagster_aws/pipes/context_injectors.py python_modules/libraries/dagster-aws/dagster_aws_tests/pipes_tests/test_components.py)
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
